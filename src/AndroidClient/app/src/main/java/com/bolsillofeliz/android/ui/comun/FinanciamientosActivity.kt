@@ -235,14 +235,16 @@ abstract class FinanciamientosActivity :
                 registro?.fechaVencimiento
             )
 
-        val estado = formulario.campo(
+        val estados = if (esDeuda) {
+            listOf("Activa", "Pagada", "Vencida", "Cancelada")
+        } else {
+            listOf("Activo", "Pagado", "Vencido", "Cancelado")
+        }
+
+        val estado = formulario.selector(
             "Estado",
-            registro?.estado ?: if (esDeuda) {
-                "Activa"
-            } else {
-                "Activo"
-            },
-            maximo = 20
+            estados,
+            registro?.estado ?: estados.first()
         )
 
         val descripcion = formulario.campo(
@@ -299,13 +301,8 @@ abstract class FinanciamientosActivity :
                     Validaciones.montoOpcional(
                         cuota.valor()
                     ),
-                estado =
-                    Validaciones.textoObligatorio(
-                        estado.valor(),
-                        "Introduce el estado."
-                    ),
-                descripcion =
-                    descripcion.valorOpcional()
+                estado = estado.selectedItem.toString(),
+                descripcion = descripcion.valorOpcional()
             )
         }
     }
