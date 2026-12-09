@@ -2,7 +2,7 @@ package com.bolsillofeliz.android.ui.comun
 
 import android.content.Intent
 import com.bolsillofeliz.android.R
-import com.bolsillofeliz.android.data.dto.EntidadDto
+import com.bolsillofeliz.android.data.dto.*
 import com.bolsillofeliz.android.data.repository.FinanciamientoRepository
 import com.bolsillofeliz.android.utils.*
 
@@ -12,12 +12,17 @@ abstract class FinanciamientosActivity :
     protected abstract val esDeuda: Boolean
 
     private val repository by lazy {
-
         FinanciamientoRepository(esDeuda)
     }
 
     private var entidades =
         emptyList<EntidadDto>()
+
+    private var cuentas =
+        emptyList<CuentaDto>()
+
+    private var monedas =
+        emptyList<MonedaDto>()
 
     private var pagos =
         emptyList<PagoFinanciamiento>()
@@ -47,6 +52,10 @@ abstract class FinanciamientosActivity :
             List<Financiamiento> {
 
         entidades = repository.obtenerEntidades()
+
+        cuentas = repository.obtenerCuentas()
+
+        monedas = repository.obtenerMonedas()
 
         pagos = repository.obtenerPagos()
 
@@ -81,15 +90,16 @@ abstract class FinanciamientosActivity :
     ): RegistroVisual {
 
         val entidad = entidades.find {
-
             it.idEntidad == registro.idEntidad
         }
 
-        val pagado = pagos.filter {
-
+        val pagosRegistro = pagos.filter {
             it.idFinanciamiento == registro.id
+        }
 
-        }.sumOf { it.monto }
+        val pagado = pagosRegistro.sumOf {
+            it.monto
+        }
 
         val pendiente =
             CalculosFinancieros.pendiente(
@@ -126,6 +136,16 @@ abstract class FinanciamientosActivity :
                 }"
             )
 
+            appendLine(
+                if (
+                    registro.idTransaccionDesembolso != null
+                ) {
+                    "Desembolso registrado"
+                } else {
+                    "Sin desembolso asociado"
+                }
+            )
+
             registro.fechaVencimiento?.let {
 
                 appendLine(
@@ -153,6 +173,9 @@ abstract class FinanciamientosActivity :
                     pagado,
                     registro.montoOriginal
                 ),
+            permiteEliminar =
+                registro.idTransaccionDesembolso == null &&
+                        pagosRegistro.isEmpty(),
             textoAccion =
                 if (esDeuda) "Gestionar pagos"
                 else "Gestionar abonos",
@@ -165,10 +188,7 @@ abstract class FinanciamientosActivity :
                             this,
                             PagosFinanciamientoActivity::class.java
                         )
-                            .putExtra(
-                                "esDeuda",
-                                esDeuda
-                            )
+                            .putExtra("esDeuda", esDeuda)
                             .putExtra(
                                 "idFinanciamiento",
                                 registro.id
@@ -203,7 +223,6 @@ abstract class FinanciamientosActivity :
         )
 
         val opciones = entidades.map {
-
             Opcion(it.idEntidad, it.nombre)
         }
 
@@ -220,25 +239,37 @@ abstract class FinanciamientosActivity :
             registro?.montoOriginal
         )
 
+        val fecha = formulario.fecha(
+            registro?.fecha ?: FechaHelper.hoy()
+        )
+
+        val vencimiento = formulario.fechaOpcional(
+            "Fecha de vencimiento",
+            registro?.fechaVencimiento
+        )
+
         val cuota = formulario.campoMonto(
             "Cuota mensual (opcional)",
             registro?.cuotaMensual
         )
 
-        val fecha = formulario.fecha(
-            registro?.fecha ?: FechaHelper.hoy()
-        )
+        val estados = if (esDeuda) {
 
-        val vencimiento =
-            formulario.fechaOpcional(
-                "Vencimiento",
-                registro?.fechaVencimiento
+            listOf(
+                "Activa",
+                "Pagada",
+                "Vencida",
+                "Cancelada"
             )
 
-        val estados = if (esDeuda) {
-            listOf("Activa", "Pagada", "Vencida", "Cancelada")
         } else {
-            listOf("Activo", "Pagado", "Vencido", "Cancelado")
+
+            listOf(
+                "Activo",
+                "Pagado",
+                "Vencido",
+                "Cancelado"
+            )
         }
 
         val estado = formulario.selector(
@@ -247,6 +278,41 @@ abstract class FinanciamientosActivity :
             registro?.estado ?: estados.first()
         )
 
+        val opcionesCuentas =
+            listOf(
+                Opcion(0, "Sin desembolso")
+            ) + cuentas.map { cuenta ->
+
+                val moneda = monedas.find {
+                    it.idMoneda == cuenta.idMoneda
+                }
+
+                Opcion(
+                    cuenta.idCuenta,
+                    "${cuenta.nombre} - ${
+                        moneda?.codigo.orEmpty()
+                    }"
+                )
+            }
+
+        val cuentaDesembolso =
+            if (registro == null) {
+
+                formulario.selector(
+                    if (esDeuda) {
+                        "Cuenta donde recibiste el dinero"
+                    } else {
+                        "Cuenta desde donde prestaste el dinero"
+                    },
+                    opcionesCuentas,
+                    opcionesCuentas.first()
+                )
+
+            } else {
+
+                null
+            }
+
         val descripcion = formulario.campo(
             "Descripción",
             registro?.descripcion.orEmpty()
@@ -254,8 +320,15 @@ abstract class FinanciamientosActivity :
 
         abrirFormulario(
             if (registro == null) {
-                textoNuevo.removePrefix("+ ")
+
+                if (esDeuda) {
+                    "Nueva deuda"
+                } else {
+                    "Nuevo préstamo"
+                }
+
             } else {
+
                 "Editar registro"
             },
             formulario
@@ -280,6 +353,24 @@ abstract class FinanciamientosActivity :
                 vencimiento()
             )
 
+            val idCuenta =
+                cuentaDesembolso
+                    ?.idSeleccionado()
+                    ?.takeIf { it > 0 }
+
+            val estadoSeleccionado =
+                estado.selectedItem.toString()
+
+            if (idCuenta != null) {
+
+                require(
+                    estadoSeleccionado == estados.first()
+                ) {
+
+                    "Para registrar un desembolso, selecciona el estado ${estados.first()}."
+                }
+            }
+
             Financiamiento(
                 id = registro?.id ?: 0,
                 idEntidad = requireNotNull(
@@ -301,8 +392,10 @@ abstract class FinanciamientosActivity :
                     Validaciones.montoOpcional(
                         cuota.valor()
                     ),
-                estado = estado.selectedItem.toString(),
-                descripcion = descripcion.valorOpcional()
+                estado = estadoSeleccionado,
+                descripcion = descripcion.valorOpcional(),
+                idCuenta = idCuenta,
+                registrarDesembolso = idCuenta != null
             )
         }
     }

@@ -12,7 +12,9 @@ data class Financiamiento(
     val fechaVencimiento: String? = null,
     val cuotaMensual: BigDecimal? = null,
     val estado: String = "",
-    val descripcion: String? = null
+    val descripcion: String? = null,
+    val idCuenta: Int? = null,
+    val registrarDesembolso: Boolean = false
 )
 
 data class PagoFinanciamiento(
@@ -21,5 +23,6 @@ data class PagoFinanciamiento(
     val idTransaccion: Int = 0,
     val monto: BigDecimal = BigDecimal.ZERO,
     val fecha: String = "",
-    val descripcion: String? = null
+    val descripcion: String? = null,
+    val idCuenta: Int = 0
 )

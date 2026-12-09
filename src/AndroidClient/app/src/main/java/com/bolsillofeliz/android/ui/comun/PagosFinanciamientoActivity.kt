@@ -1,8 +1,9 @@
 package com.bolsillofeliz.android.ui.comun
 
-import com.bolsillofeliz.android.data.dto.TransaccionDto
+import com.bolsillofeliz.android.data.dto.*
 import com.bolsillofeliz.android.data.repository.FinanciamientoRepository
 import com.bolsillofeliz.android.utils.*
+import java.math.BigDecimal
 
 class PagosFinanciamientoActivity :
     ListadoActivity<PagoFinanciamiento>() {
@@ -20,7 +21,6 @@ class PagosFinanciamientoActivity :
         )
 
     private val repository by lazy {
-
         FinanciamientoRepository(esDeuda)
     }
 
@@ -33,6 +33,12 @@ class PagosFinanciamientoActivity :
     private var transacciones =
         emptyList<TransaccionDto>()
 
+    private var cuentas =
+        emptyList<CuentaDto>()
+
+    private var monedas =
+        emptyList<MonedaDto>()
+
     override val titulo: String
         get() = if (esDeuda) {
             "Pagos de deuda"
@@ -43,15 +49,18 @@ class PagosFinanciamientoActivity :
     override val subtitulo =
         "Historial de movimientos asociados."
 
-    override val textoNuevo =
-        "+ Asociar movimiento"
+    override val textoNuevo: String
+        get() = if (esDeuda) {
+            "+ Registrar pago"
+        } else {
+            "+ Registrar abono"
+        }
 
     override suspend fun consultar():
             List<PagoFinanciamiento> {
 
         financiamiento =
             repository.obtenerRegistros().find {
-
                 it.id == idFinanciamiento
             }
 
@@ -59,6 +68,10 @@ class PagosFinanciamientoActivity :
 
         transacciones =
             repository.obtenerTransacciones()
+
+        cuentas = repository.obtenerCuentas()
+
+        monedas = repository.obtenerMonedas()
 
         binding.txtSubtitulo.text =
             financiamiento?.nombre.orEmpty()
@@ -88,6 +101,18 @@ class PagosFinanciamientoActivity :
         registro: PagoFinanciamiento
     ): RegistroVisual {
 
+        val transaccion = transacciones.find {
+            it.idTransaccion == registro.idTransaccion
+        }
+
+        val cuenta = cuentas.find {
+            it.idCuenta == transaccion?.idCuenta
+        }
+
+        val moneda = monedas.find {
+            it.idMoneda == cuenta?.idMoneda
+        }
+
         return RegistroVisual(
             titulo =
                 if (esDeuda) "Pago de deuda"
@@ -95,12 +120,17 @@ class PagosFinanciamientoActivity :
             subtitulo =
                 FechaHelper.formatear(registro.fecha),
             valor = FormatoMoneda.formatear(
-                registro.monto
+                registro.monto,
+                moneda?.simbolo.orEmpty()
             ),
             detalle = listOfNotNull(
+                cuenta?.let {
+                    "Cuenta: ${it.nombre}"
+                },
                 "Transacción #${registro.idTransaccion}",
                 registro.descripcion
-            ).joinToString("\n")
+            ).joinToString("\n"),
+            permiteAcciones = false
         )
     }
 
@@ -108,39 +138,83 @@ class PagosFinanciamientoActivity :
         registro: PagoFinanciamiento?
     ) {
 
+        if (registro != null) return
+
         val actual = financiamiento ?: return
 
-        val tipo = if (esDeuda) {
+        val estadosPermitidos = if (esDeuda) {
 
-            "Pago de deuda"
+            listOf("Activa", "Vencida")
 
         } else {
 
-            "Abono de prestamo"
+            listOf("Activo", "Vencido")
         }
 
-        val utilizadas = todosPagos.filter {
-
-            it.id != registro?.id
-
-        }.map {
-
-            it.idTransaccion
-
-        }.toSet()
-
-        val disponibles = transacciones.filter {
-
-            it.tipo == tipo &&
-                    it.estado == "Completada" &&
-                    it.idTransaccion !in utilizadas
-        }
-
-        if (disponibles.isEmpty()) {
+        if (actual.estado !in estadosPermitidos) {
 
             mostrarError(
                 IllegalStateException(
-                    "No hay movimientos disponibles para asociar."
+                    "El estado actual no permite registrar movimientos."
+                )
+            )
+
+            return
+        }
+
+        val pagado = todosPagos.filter {
+
+            it.idFinanciamiento == idFinanciamiento
+
+        }.sumOf { it.monto }
+
+        val pendiente =
+            CalculosFinancieros.pendiente(
+                actual.montoOriginal,
+                pagado
+            )
+
+        if (pendiente <= BigDecimal.ZERO) {
+
+            mostrarError(
+                IllegalStateException(
+                    "No existe un monto pendiente."
+                )
+            )
+
+            return
+        }
+
+        val desembolso = transacciones.find {
+
+            it.idTransaccion ==
+                    actual.idTransaccionDesembolso
+        }
+
+        val cuentaDesembolso = cuentas.find {
+
+            it.idCuenta == desembolso?.idCuenta
+        }
+
+        val cuentasDisponibles =
+            if (cuentaDesembolso != null) {
+
+                cuentas.filter {
+
+                    it.idMoneda ==
+                            cuentaDesembolso.idMoneda
+                }
+
+            } else {
+
+                cuentas
+            }
+
+        if (cuentasDisponibles.isEmpty()) {
+
+            mostrarError(
+                IllegalStateException(
+                    "No hay cuentas disponibles para esta operación."
                 )
             )
 
@@ -149,73 +223,81 @@ class PagosFinanciamientoActivity :
 
         val formulario = FormularioHelper(this)
 
-        val opciones = disponibles.map {
+        val opciones = cuentasDisponibles.map { cuenta ->
+
+            val moneda = monedas.find {
+                it.idMoneda == cuenta.idMoneda
+            }
 
             Opcion(
-                it.idTransaccion,
-                "${it.nombre} - ${
-                    FormatoMoneda.formatear(it.monto)
+                cuenta.idCuenta,
+                "${cuenta.nombre} - ${
+                    moneda?.codigo.orEmpty()
                 }"
             )
         }
 
-        val transaccion = formulario.selector(
-            "Transacción",
-            opciones,
-            opciones.find {
+        val cuenta = formulario.selector(
+            if (esDeuda) {
+                "Cuenta desde donde realizarás el pago"
+            } else {
+                "Cuenta donde recibirás el abono"
+            },
+            opciones
+        )
 
-                it.valor == registro?.idTransaccion
-            }
+        val monto = formulario.campoMonto(
+            if (esDeuda) {
+                "Monto del pago"
+            } else {
+                "Monto del abono"
+            },
+            null
+        )
+
+        val fecha = formulario.fecha(
+            FechaHelper.hoy()
         )
 
         val descripcion = formulario.campo(
-            "Descripción",
-            registro?.descripcion.orEmpty()
+            "Descripción"
         )
 
         abrirFormulario(
-            if (registro == null) {
-                "Asociar movimiento"
+            if (esDeuda) {
+                "Registrar pago"
             } else {
-                "Editar movimiento asociado"
+                "Registrar abono"
             },
             formulario
         ) {
 
-            val movimiento = requireNotNull(
-                disponibles.find {
+            val montoValor =
+                Validaciones.monto(monto.valor())
 
-                    it.idTransaccion ==
-                            transaccion.idSeleccionado()
-                }
-            ) {
+            require(montoValor <= pendiente) {
 
-                "Selecciona una transacción."
+                "El monto supera lo pendiente: ${
+                    FormatoMoneda.formatear(pendiente)
+                }"
             }
 
-            val otrosPagos = todosPagos.filter {
-
-                it.idFinanciamiento ==
-                        idFinanciamiento &&
-                        it.id != registro?.id
-
-            }.sumOf { it.monto }
-
             require(
-                otrosPagos + movimiento.monto <=
-                        actual.montoOriginal
+                fecha() >= actual.fecha.take(10)
             ) {
 
-                "El pago supera el monto pendiente."
+                "La fecha no puede ser anterior al financiamiento."
             }
 
             PagoFinanciamiento(
-                id = registro?.id ?: 0,
                 idFinanciamiento = idFinanciamiento,
-                idTransaccion =
-                    movimiento.idTransaccion,
-                monto = movimiento.monto,
-                fecha = movimiento.fecha,
+                idCuenta = requireNotNull(
+                    cuenta.idSeleccionado()
+                ) {
+                    "Selecciona una cuenta."
+                },
+                monto = montoValor,
+                fecha = fecha(),
                 descripcion =
                     descripcion.valorOpcional()
             )

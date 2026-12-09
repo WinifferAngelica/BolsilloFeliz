@@ -438,4 +438,28 @@ suspend fun eliminarDetallePrestamo(
         @Path("id") id: Int
     ): Response<Unit>
 
+    // =====================================
+// OPERACIONES FINANCIERAS
+// =====================================
+
+    @POST("api/OperacionesFinancieras/deudas")
+    suspend fun crearDeudaConDesembolso(
+        @Body dto: OperacionFinancieraDto
+    ): Response<Unit>
+
+    @POST("api/OperacionesFinancieras/prestamos")
+    suspend fun crearPrestamoConDesembolso(
+        @Body dto: OperacionFinancieraDto
+    ): Response<Unit>
+
+    @POST("api/OperacionesFinancieras/deudas/pagos")
+    suspend fun registrarPagoFinanciero(
+        @Body dto: PagoFinancieroDto
+    ): Response<Unit>
+
+    @POST("api/OperacionesFinancieras/prestamos/abonos")
+    suspend fun registrarAbonoFinanciero(
+        @Body dto: PagoFinancieroDto
+    ): Response<Unit>
+
 }
