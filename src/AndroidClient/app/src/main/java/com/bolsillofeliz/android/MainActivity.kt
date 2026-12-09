@@ -72,15 +72,15 @@ class MainActivity : AppCompatActivity() {
             cargarDashboard()
         }
     }
-
     private fun configurarInsets() {
 
         ViewCompat.setOnApplyWindowInsetsListener(
-            binding.drawerLayout
+            binding.contenidoPrincipal
         ) { view, insets ->
 
             val barras = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars()
+                WindowInsetsCompat.Type.systemBars() or
+                        WindowInsetsCompat.Type.displayCutout()
             )
 
             view.setPadding(
@@ -90,10 +90,12 @@ class MainActivity : AppCompatActivity() {
                 barras.bottom
             )
 
-            WindowInsetsCompat.CONSUMED
+            insets
         }
 
-        ViewCompat.requestApplyInsets(binding.drawerLayout)
+        ViewCompat.requestApplyInsets(
+            binding.contenidoPrincipal
+        )
 
         androidx.core.view.WindowInsetsControllerCompat(
             window,
